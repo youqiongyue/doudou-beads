@@ -190,145 +190,219 @@ export default function PixelCanvas({
   )
 }
 
-// 导出用的高清画布（带标注）
+// 导出用的高清操作图纸（每格标色号 + 行列坐标 + 底部图例）
 export function renderExportCanvas(
   mappedColors: BeadColor[][],
   bom: Map<string, { color: BeadColor; count: number }>,
   title = 'PixelPals',
   date = new Date().toLocaleDateString('zh-CN')
 ): HTMLCanvasElement {
-  const height = mappedColors.length
-  const width = mappedColors[0]?.length ?? 0
-  const cellSize = 16
-  const padding = 40
-  const bomHeight = Math.ceil(bom.size / 4) * 28 + 80
-  const headerHeight = 80
+  const rows = mappedColors.length
+  const cols = mappedColors[0]?.length ?? 0
+
+  // 格子大小：根据列数自适应，确保色号文字清晰可读
+  const cellSize = cols <= 16 ? 64 : cols <= 32 ? 56 : cols <= 64 ? 40 : 30
+  const fontSize = Math.max(9, Math.floor(cellSize * 0.38))
+  const coordFontSize = Math.max(11, Math.floor(cellSize * 0.28))
+
+  // 坐标轴区域宽度/高度
+  const coordMargin = Math.max(32, coordFontSize * 3)
+  // 标题区域
+  const headerHeight = 70
+  // 图例区域
+  const bomEntries = [...bom.entries()]
+  // 图例每项至少需要 140px 宽度，合理分配列数
+  const legendItemMinW = 140
+  const availableLegendW = cols * cellSize + coordMargin * 2
+  const legendCols = Math.min(bomEntries.length, Math.max(3, Math.floor(availableLegendW / legendItemMinW)))
+  const legendRowCount = Math.ceil(bomEntries.length / legendCols)
+  const legendHeight = legendRowCount * 32 + 60
+  // 总画布尺寸
+  const padding = 20
+  const gridW = cols * cellSize
+  const gridH = rows * cellSize
+  const canvasW = gridW + coordMargin * 2 + padding * 2
+  const canvasH = headerHeight + coordMargin + gridH + coordMargin + legendHeight + padding * 2
 
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(width * cellSize + padding * 2, 600)
-  canvas.height = height * cellSize + padding * 2 + headerHeight + bomHeight
-
+  canvas.width = canvasW
+  canvas.height = canvasH
   const ctx = canvas.getContext('2d')!
 
-  // 背景
-  const bgGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height)
-  bgGrad.addColorStop(0, '#0a0a1a')
-  bgGrad.addColorStop(0.5, '#0f0f2e')
-  bgGrad.addColorStop(1, '#1a0a2e')
-  ctx.fillStyle = bgGrad
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  // ===== 背景 =====
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillRect(0, 0, canvasW, canvasH)
 
-  // 装饰圆
-  const drawBlob = (x: number, y: number, r: number, color: string) => {
-    const grad = ctx.createRadialGradient(x, y, 0, x, y, r)
-    grad.addColorStop(0, color)
-    grad.addColorStop(1, 'transparent')
-    ctx.fillStyle = grad
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  drawBlob(50, 50, 120, 'rgba(168,85,247,0.15)')
-  drawBlob(canvas.width - 50, canvas.height - 50, 150, 'rgba(6,182,212,0.1)')
-
-  // 标题
-  ctx.font = 'bold 14px "Courier New", monospace'
-  ctx.fillStyle = '#a855f7'
+  // ===== 标题 =====
+  ctx.font = `bold 20px "Courier New", monospace`
+  ctx.fillStyle = '#333333'
   ctx.textAlign = 'center'
-  ctx.fillText('✦ PIXELPALS 豆豆实验室 ✦', canvas.width / 2, padding + 20)
+  ctx.fillText(`${title} · 拼豆图纸`, canvasW / 2, padding + 26)
 
-  ctx.font = '11px "Courier New", monospace'
-  ctx.fillStyle = '#6b7280'
-  ctx.fillText(`${width} × ${height} px  ·  ${bom.size} 色  ·  ${date}`, canvas.width / 2, padding + 42)
+  ctx.font = `12px "Courier New", monospace`
+  ctx.fillStyle = '#888888'
+  ctx.fillText(
+    `${cols} × ${rows}  ·  ${bom.size} 色  ·  共 ${bomEntries.reduce((s, [, v]) => s + v.count, 0)} 颗  ·  ${date}`,
+    canvasW / 2, padding + 48
+  )
 
-  // 分隔线
-  ctx.strokeStyle = 'rgba(168,85,247,0.3)'
-  ctx.lineWidth = 1
-  ctx.setLineDash([4, 4])
-  ctx.beginPath()
-  ctx.moveTo(padding, padding + 55)
-  ctx.lineTo(canvas.width - padding, padding + 55)
-  ctx.stroke()
-  ctx.setLineDash([])
+  // 格子区域起点
+  const gridX0 = padding + coordMargin
+  const gridY0 = padding + headerHeight + coordMargin
 
-  // 像素图主体
-  const imgOffsetX = (canvas.width - width * cellSize) / 2
-  const imgOffsetY = padding + headerHeight
+  // ===== 绘制色块 + 色号文字 =====
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const color = mappedColors[y][x]
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const color = mappedColors[r][c]
+      const x = gridX0 + c * cellSize
+      const y = gridY0 + r * cellSize
+
+      // 色块背景
       ctx.fillStyle = `rgb(${color.rgb[0]},${color.rgb[1]},${color.rgb[2]})`
-      ctx.fillRect(imgOffsetX + x * cellSize, imgOffsetY + y * cellSize, cellSize, cellSize)
+      ctx.fillRect(x, y, cellSize, cellSize)
+
+      // 色号文字
+      const lum = 0.299 * color.rgb[0] + 0.587 * color.rgb[1] + 0.114 * color.rgb[2]
+      ctx.fillStyle = lum > 160 ? '#333333' : '#FFFFFF'
+      ctx.font = `bold ${fontSize}px "Courier New", monospace`
+      ctx.fillText(color.id, x + cellSize / 2, y + cellSize / 2)
     }
   }
 
-  // 网格线
-  ctx.strokeStyle = 'rgba(0,0,0,0.3)'
+  // ===== 网格线 =====
+  ctx.strokeStyle = 'rgba(0,0,0,0.2)'
   ctx.lineWidth = 0.5
-  for (let x = 0; x <= width; x++) {
+  for (let c = 0; c <= cols; c++) {
     ctx.beginPath()
-    ctx.moveTo(imgOffsetX + x * cellSize, imgOffsetY)
-    ctx.lineTo(imgOffsetX + x * cellSize, imgOffsetY + height * cellSize)
+    ctx.moveTo(gridX0 + c * cellSize, gridY0)
+    ctx.lineTo(gridX0 + c * cellSize, gridY0 + gridH)
     ctx.stroke()
   }
-  for (let y = 0; y <= height; y++) {
+  for (let r = 0; r <= rows; r++) {
     ctx.beginPath()
-    ctx.moveTo(imgOffsetX, imgOffsetY + y * cellSize)
-    ctx.lineTo(imgOffsetX + width * cellSize, imgOffsetY + y * cellSize)
+    ctx.moveTo(gridX0, gridY0 + r * cellSize)
+    ctx.lineTo(gridX0 + gridW, gridY0 + r * cellSize)
     ctx.stroke()
   }
 
-  // 图片边框
-  ctx.strokeStyle = 'rgba(168,85,247,0.5)'
+  // 每 5/10 格加粗线，方便数格子
+  const thickInterval = cols <= 32 ? 5 : 10
+  ctx.strokeStyle = 'rgba(0,0,0,0.45)'
+  ctx.lineWidth = 1.5
+  for (let c = 0; c <= cols; c += thickInterval) {
+    ctx.beginPath()
+    ctx.moveTo(gridX0 + c * cellSize, gridY0)
+    ctx.lineTo(gridX0 + c * cellSize, gridY0 + gridH)
+    ctx.stroke()
+  }
+  for (let r = 0; r <= rows; r += thickInterval) {
+    ctx.beginPath()
+    ctx.moveTo(gridX0, gridY0 + r * cellSize)
+    ctx.lineTo(gridX0 + gridW, gridY0 + r * cellSize)
+    ctx.stroke()
+  }
+
+  // 外边框
+  ctx.strokeStyle = '#333333'
   ctx.lineWidth = 2
-  ctx.strokeRect(imgOffsetX - 2, imgOffsetY - 2, width * cellSize + 4, height * cellSize + 4)
+  ctx.strokeRect(gridX0, gridY0, gridW, gridH)
 
-  // BOM 清单
-  const bomY = imgOffsetY + height * cellSize + 30
-  ctx.font = 'bold 11px "Courier New", monospace'
-  ctx.fillStyle = '#a855f7'
+  // ===== 行列坐标编号 =====
+  // 根据格子大小决定编号间隔，避免数字重叠
+  // 预估单个数字宽度，双位数约占 coordFontSize * 1.2
+  const maxColDigits = String(cols).length
+  const estimatedNumW = coordFontSize * 0.65 * maxColDigits
+  const colLabelInterval = estimatedNumW > cellSize * 0.9 ? (cellSize < 40 ? 5 : 2) : 1
+  const rowLabelInterval = colLabelInterval
+
+  ctx.font = `bold ${coordFontSize}px "Courier New", monospace`
+  ctx.fillStyle = '#555555'
+
+  // 上方列号
   ctx.textAlign = 'center'
-  ctx.fillText('— 物料清单 BOM —', canvas.width / 2, bomY)
+  ctx.textBaseline = 'bottom'
+  for (let c = 0; c < cols; c++) {
+    if ((c + 1) % colLabelInterval === 0 || c === 0) {
+      ctx.fillText(`${c + 1}`, gridX0 + c * cellSize + cellSize / 2, gridY0 - 5)
+    }
+  }
+  // 下方列号
+  ctx.textBaseline = 'top'
+  for (let c = 0; c < cols; c++) {
+    if ((c + 1) % colLabelInterval === 0 || c === 0) {
+      ctx.fillText(`${c + 1}`, gridX0 + c * cellSize + cellSize / 2, gridY0 + gridH + 5)
+    }
+  }
+  // 左侧行号
+  ctx.textAlign = 'right'
+  ctx.textBaseline = 'middle'
+  for (let r = 0; r < rows; r++) {
+    if ((r + 1) % rowLabelInterval === 0 || r === 0) {
+      ctx.fillText(`${r + 1}`, gridX0 - 8, gridY0 + r * cellSize + cellSize / 2)
+    }
+  }
+  // 右侧行号
+  ctx.textAlign = 'left'
+  for (let r = 0; r < rows; r++) {
+    if ((r + 1) % rowLabelInterval === 0 || r === 0) {
+      ctx.fillText(`${r + 1}`, gridX0 + gridW + 8, gridY0 + r * cellSize + cellSize / 2)
+    }
+  }
 
-  ctx.setLineDash([2, 4])
-  ctx.strokeStyle = 'rgba(168,85,247,0.2)'
+  // ===== 底部图例 =====
+  const legendY0 = gridY0 + gridH + coordMargin + 14
+
+  // 分隔线
+  ctx.strokeStyle = '#dddddd'
   ctx.lineWidth = 1
   ctx.beginPath()
-  ctx.moveTo(padding, bomY + 10)
-  ctx.lineTo(canvas.width - padding, bomY + 10)
+  ctx.moveTo(padding, legendY0 - 4)
+  ctx.lineTo(canvasW - padding, legendY0 - 4)
   ctx.stroke()
-  ctx.setLineDash([])
 
-  const bomEntries = [...bom.entries()]
-  const colWidth = (canvas.width - padding * 2) / 4
+  ctx.font = `bold 13px "Courier New", monospace`
+  ctx.fillStyle = '#333333'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'top'
+  ctx.fillText('— 颜色图例 —', canvasW / 2, legendY0)
+
+  const legendItemW = (canvasW - padding * 2) / legendCols
+  const legendStartY = legendY0 + 28
+
   bomEntries.forEach(([, { color, count }], i) => {
-    const col = i % 4
-    const row = Math.floor(i / 4)
-    const bx = padding + col * colWidth
-    const by = bomY + 22 + row * 26
+    const col = i % legendCols
+    const row = Math.floor(i / legendCols)
+    const lx = padding + col * legendItemW + 4
+    const ly = legendStartY + row * 30
 
     // 色块
     ctx.fillStyle = `rgb(${color.rgb[0]},${color.rgb[1]},${color.rgb[2]})`
-    ctx.fillRect(bx, by, 14, 14)
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)'
+    ctx.fillRect(lx, ly, 20, 20)
+    ctx.strokeStyle = '#cccccc'
     ctx.lineWidth = 0.5
-    ctx.strokeRect(bx, by, 14, 14)
+    ctx.strokeRect(lx, ly, 20, 20)
 
-    // 文字
-    ctx.font = '9px "Courier New", monospace'
-    ctx.fillStyle = '#9ca3af'
+    // 色号 + 中文名 + 数量，单行显示
+    ctx.font = `bold 11px "Courier New", monospace`
+    ctx.fillStyle = '#333333'
     ctx.textAlign = 'left'
-    ctx.fillText(`${color.id} ${color.nameZh}`, bx + 18, by + 8)
-    ctx.fillStyle = '#6b7280'
-    ctx.fillText(`×${count}`, bx + 18, by + 18)
+    ctx.textBaseline = 'middle'
+    ctx.fillText(`${color.id}`, lx + 24, ly + 7)
+
+    ctx.font = `9px "Courier New", monospace`
+    ctx.fillStyle = '#888888'
+    ctx.fillText(`×${count}`, lx + 24, ly + 17)
   })
 
-  // 水印
+  // ===== 水印 =====
   ctx.font = '9px "Courier New", monospace'
-  ctx.fillStyle = 'rgba(168,85,247,0.3)'
+  ctx.fillStyle = '#cccccc'
   ctx.textAlign = 'center'
-  ctx.fillText('Made with PixelPals 豆豆实验室 · pixelpals.app', canvas.width / 2, canvas.height - 12)
+  ctx.textBaseline = 'bottom'
+  ctx.fillText('Made with PixelPals 豆豆实验室', canvasW / 2, canvasH - 6)
 
   return canvas
 }

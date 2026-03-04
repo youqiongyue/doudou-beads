@@ -98,13 +98,54 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
       canvas.height = gh
       const ctx = canvas.getContext('2d')!
 
-      // 关键：关闭平滑，使用最近邻插值，保留硬边缘细节
-      ctx.imageSmoothingEnabled = false
-      ctx.drawImage(img, 0, 0, img.width, img.height, 0, 0, gw, gh)
+      // === 区域平均采样（Area Average Sampling）===
+      // 把原图精确分成 gw × gh 个矩形区域，每个区域所有像素取平均
+      // 优点：保留对称结构，不丢失细节，不过度模糊
+      const srcCanvas = document.createElement('canvas')
+      srcCanvas.width = img.width
+      srcCanvas.height = img.height
+      const srcCtx = srcCanvas.getContext('2d')!
+      srcCtx.drawImage(img, 0, 0)
+      const srcData = srcCtx.getImageData(0, 0, img.width, img.height).data
 
-      // 对比度增强（提高对比度和饱和度，让像素块更醒目）
+      const dstData = ctx.createImageData(gw, gh)
+      const scaleX = img.width / gw
+      const scaleY = img.height / gh
+
+      for (let dy = 0; dy < gh; dy++) {
+        for (let dx = 0; dx < gw; dx++) {
+          // 源图中对应的矩形区域
+          const sx0 = Math.floor(dx * scaleX)
+          const sy0 = Math.floor(dy * scaleY)
+          const sx1 = Math.min(Math.floor((dx + 1) * scaleX), img.width)
+          const sy1 = Math.min(Math.floor((dy + 1) * scaleY), img.height)
+
+          let rSum = 0, gSum = 0, bSum = 0, aSum = 0, count = 0
+          for (let sy = sy0; sy < sy1; sy++) {
+            for (let sx = sx0; sx < sx1; sx++) {
+              const si = (sy * img.width + sx) * 4
+              rSum += srcData[si]
+              gSum += srcData[si + 1]
+              bSum += srcData[si + 2]
+              aSum += srcData[si + 3]
+              count++
+            }
+          }
+
+          const di = (dy * gw + dx) * 4
+          if (count > 0) {
+            dstData.data[di] = Math.round(rSum / count)
+            dstData.data[di + 1] = Math.round(gSum / count)
+            dstData.data[di + 2] = Math.round(bSum / count)
+            dstData.data[di + 3] = Math.round(aSum / count)
+          }
+        }
+      }
+      ctx.putImageData(dstData, 0, 0)
+
+      // 轻微对比度增强（让颜色更鲜明，但不要吞掉小细节）
       const imageData = ctx.getImageData(0, 0, gw, gh)
-      enhanceContrast(imageData.data, 1.35, 1.25)
+      enhanceContrast(imageData.data, 1.1, 1.08)
       ctx.putImageData(imageData, 0, 0)
 
       setProcessState({ status: 'processing', progress: 60, message: '匹配色号...' })
@@ -203,7 +244,7 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
     const link = document.createElement('a')
     const exportW = exportColors[0]?.length ?? gridSize
     const exportH = exportColors.length ?? gridSize
-    link.download = `pixelpals_${editMode ? 'chart' : 'poster'}_${exportW}x${exportH}_${Date.now()}.png`
+    link.download = `pixelpals_chart_${exportW}x${exportH}_${Date.now()}.png`
     link.href = canvas.toDataURL('image/png')
     link.click()
   }, [mappedColors, bom, gridSize, colorOverrides])
@@ -481,7 +522,7 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
                     className="w-full pixel-btn py-3 bg-pink-600 text-white border-pink-400 flex items-center justify-center gap-2"
                   >
                     <Download size={14} />
-                    <span>{editMode ? '导出色号图纸' : '导出海报'}</span>
+                    <span>导出操作图纸</span>
                   </button>
                   <button
                     onClick={handleReset}
