@@ -2,6 +2,7 @@
 node_modules/
 .pnp
 .pnp.js
+.codebuddy/
 
 # 构建产物
 .next/
@@ -9,7 +10,7 @@ out/
 build/
 dist/
 
-# 环境变量（重要！不要上传密钥）
+# 环境变量
 .env
 .env.local
 .env.development.local

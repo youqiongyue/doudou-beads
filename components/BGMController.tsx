@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Music, CloudRain, VolumeX, Volume2 } from 'lucide-react'
-import { playClickSound } from '@/lib/sounds'
+import { playClickSound, setSoundEnabled } from '@/lib/sounds'
 
 type BGMMode = 'off' | 'lofi' | 'rain'
 
@@ -128,7 +128,9 @@ export default function BGMController() {
   }, [stopAll])
 
   const handleModeChange = (newMode: BGMMode) => {
-    playClickSound()
+    const turningOn = newMode !== 'off'
+    setSoundEnabled(turningOn)  // 同步控制所有音效
+    if (turningOn) playClickSound()  // 只在开启时播放点击音
     setMode(newMode)
     startMode(newMode)
   }

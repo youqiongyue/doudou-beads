@@ -1,6 +1,17 @@
 // 8-bit 音效生成器（使用 Web Audio API）
 let audioCtx: AudioContext | null = null
 
+// 全局音效开关（默认关闭，避免打扰用户）
+let soundEnabled = false
+
+export function setSoundEnabled(enabled: boolean) {
+  soundEnabled = enabled
+}
+
+export function isSoundEnabled() {
+  return soundEnabled
+}
+
 function getAudioContext(): AudioContext {
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)()
@@ -15,6 +26,7 @@ function playTone(
   volume = 0.15,
   delay = 0
 ) {
+  if (!soundEnabled) return  // 全局静音检查
   try {
     const ctx = getAudioContext()
     const oscillator = ctx.createOscillator()
