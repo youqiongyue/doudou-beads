@@ -37,6 +37,7 @@ export default function HomePage() {
   const [showGrid, setShowGrid] = useState(true)
   const [cellSize, setCellSize] = useState(16)
   const [editMode, setEditMode] = useState(false)
+  const prevCellSizeRef = useRef(16)
   // 调色：记录用户对某个色号的替换映射 { 原色号id -> 新BeadColor }
   const [colorOverrides, setColorOverrides] = useState<Map<string, BeadColor>>(new Map())
   // 调色面板状态
@@ -83,23 +84,26 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
       setProcessState({ status: 'processing', progress: 30, message: '缩放图片...' })
 
       const canvas = hiddenCanvasRef.current!
-      canvas.width = gridSize
-      canvas.height = gridSize
-      const ctx = canvas.getContext('2d')!
 
-      // 等比缩放居中裁剪
-      const scale = Math.max(gridSize / img.width, gridSize / img.height)
-      const sw = gridSize / scale
-      const sh = gridSize / scale
-      const sx = (img.width - sw) / 2
-      const sy = (img.height - sh) / 2
+      // gridSize 代表最长边的格子数，短边按原图比例自动计算
+      let gw: number, gh: number
+      if (img.width >= img.height) {
+        gw = gridSize
+        gh = Math.max(1, Math.round(gridSize * img.height / img.width))
+      } else {
+        gh = gridSize
+        gw = Math.max(1, Math.round(gridSize * img.width / img.height))
+      }
+      canvas.width = gw
+      canvas.height = gh
+      const ctx = canvas.getContext('2d')!
 
       // 关键：关闭平滑，使用最近邻插值，保留硬边缘细节
       ctx.imageSmoothingEnabled = false
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, gridSize, gridSize)
+      ctx.drawImage(img, 0, 0, img.width, img.height, 0, 0, gw, gh)
 
       // 对比度增强（提高对比度和饱和度，让像素块更醒目）
-      const imageData = ctx.getImageData(0, 0, gridSize, gridSize)
+      const imageData = ctx.getImageData(0, 0, gw, gh)
       enhanceContrast(imageData.data, 1.35, 1.25)
       ctx.putImageData(imageData, 0, 0)
 
@@ -107,16 +111,16 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
 
       // 异步处理颜色映射（避免阻塞 UI）
       setTimeout(() => {
-        const freshData = ctx.getImageData(0, 0, gridSize, gridSize)
+        const freshData = ctx.getImageData(0, 0, gw, gh)
         const paletteColors = palette === 'artkal' ? ARTKAL_COLORS : PERLER_COLORS
 
         const { mapped } = ditherMode === 'floyd'
-          ? floydSteinbergDither(freshData.data, gridSize, gridSize, paletteColors)
+          ? floydSteinbergDither(freshData.data, gw, gh, paletteColors)
           : ditherMode === 'atkinson'
-          ? atkinsonDither(freshData.data, gridSize, gridSize, paletteColors)
+          ? atkinsonDither(freshData.data, gw, gh, paletteColors)
           : ditherMode === 'stucki'
-          ? stuckiDither(freshData.data, gridSize, gridSize, paletteColors)
-          : mapColors(freshData.data, gridSize, gridSize, paletteColors, numColors)
+          ? stuckiDither(freshData.data, gw, gh, paletteColors)
+          : mapColors(freshData.data, gw, gh, paletteColors, numColors)
 
         setProcessState({ status: 'processing', progress: 90, message: '生成图纸...' })
 
@@ -127,6 +131,18 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
           setProcessState({ status: 'done', progress: 100, message: `完成！共 ${bomData.size} 种色号` })
           playSuccessSound()
           setActiveTab('canvas')
+          // 默认选中中间位置的非白色色块，让用户知道色块可以点击
+          const bomEntries = [...bomData.entries()]
+          const nonWhiteEntries = bomEntries.filter(([_, v]) => {
+            const c = v.color
+            // 排除白色及接近白色的颜色（RGB 都大于 240）
+            return !(c.r > 240 && c.g > 240 && c.b > 240)
+          })
+          const candidates = nonWhiteEntries.length > 0 ? nonWhiteEntries : bomEntries
+          const midIdx = Math.floor(candidates.length / 2)
+          if (candidates[midIdx]) {
+            setSelectedColor(candidates[midIdx][1].color)
+          }
         }, 100)
       }, 50)
     }
@@ -183,9 +199,11 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
     )
     // 重新计算调色后的 BOM
     const exportBom = generateBOM(exportColors)
-    const canvas = renderExportCanvas(exportColors, exportBom)
+    const canvas = renderExportCanvas(exportColors, exportBom, 'PixelPals', new Date().toLocaleDateString('zh-CN'), editMode)
     const link = document.createElement('a')
-    link.download = `pixelpals_${gridSize}x${gridSize}_${Date.now()}.png`
+    const exportW = exportColors[0]?.length ?? gridSize
+    const exportH = exportColors.length ?? gridSize
+    link.download = `pixelpals_${editMode ? 'chart' : 'poster'}_${exportW}x${exportH}_${Date.now()}.png`
     link.href = canvas.toDataURL('image/png')
     link.click()
   }, [mappedColors, bom, gridSize, colorOverrides])
@@ -463,7 +481,7 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
                     className="w-full pixel-btn py-3 bg-pink-600 text-white border-pink-400 flex items-center justify-center gap-2"
                   >
                     <Download size={14} />
-                    <span>导出海报</span>
+                    <span>{editMode ? '导出色号图纸' : '导出海报'}</span>
                   </button>
                   <button
                     onClick={handleReset}
@@ -571,10 +589,13 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
                     {/* 信息栏 + 编辑模式开关 */}
                     <div className="flex items-center justify-between mb-3 text-xs text-gray-500">
                       <span className="font-pixel text-[9px] text-purple-300">
-                      {gridSize}×{gridSize} · {palette.toUpperCase()} · {numColors}色 · {DITHER_OPTIONS.find(o => o.value === ditherMode)?.label}
+                      {resolvedColors![0]?.length ?? gridSize}×{resolvedColors!.length ?? gridSize} · {palette.toUpperCase()} · {numColors}色 · {DITHER_OPTIONS.find(o => o.value === ditherMode)?.label}
                       </span>
                       <button
-                        onClick={() => { playClickSound(); setEditMode(v => !v) }}
+        onClick={() => {
+                  playClickSound()
+                  setEditMode(v => !v)
+                }}
                         className={`flex items-center gap-1.5 px-2 py-1 text-[9px] font-pixel border transition-all ${
                           editMode
                             ? 'border-yellow-500 bg-yellow-500/20 text-yellow-300'
