@@ -134,9 +134,9 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
           // 默认选中中间位置的非白色色块，让用户知道色块可以点击
           const bomEntries = [...bomData.entries()]
           const nonWhiteEntries = bomEntries.filter(([_, v]) => {
-            const c = v.color
+            const [r, g, b] = v.color.rgb
             // 排除白色及接近白色的颜色（RGB 都大于 240）
-            return !(c.r > 240 && c.g > 240 && c.b > 240)
+            return !(r > 240 && g > 240 && b > 240)
           })
           const candidates = nonWhiteEntries.length > 0 ? nonWhiteEntries : bomEntries
           const midIdx = Math.floor(candidates.length / 2)
@@ -199,7 +199,7 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
     )
     // 重新计算调色后的 BOM
     const exportBom = generateBOM(exportColors)
-    const canvas = renderExportCanvas(exportColors, exportBom, 'PixelPals', new Date().toLocaleDateString('zh-CN'), editMode)
+    const canvas = renderExportCanvas(exportColors, exportBom, 'PixelPals', new Date().toLocaleDateString('zh-CN'))
     const link = document.createElement('a')
     const exportW = exportColors[0]?.length ?? gridSize
     const exportH = exportColors.length ?? gridSize
@@ -721,6 +721,27 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
             )}
           </div>
         </div>
+
+        {/* SEO 语义内容（视觉隐藏，搜索引擎可读） */}
+        <section className="sr-only" aria-label="关于 PixelPals 豆豆实验室">
+          <h2>PixelPals 豆豆实验室 — 免费在线照片转拼豆图纸工具</h2>
+          <p>
+            PixelPals 是一款免费的在线拼豆图纸生成工具，可以将任意照片自动转换为拼豆图纸。
+            支持 Artkal（72色）和 Perler（48色）两大品牌色号自动匹配，提供 Floyd-Steinberg、
+            Atkinson、Stucki 多种抖动算法，让像素画效果更精细。工具自动生成物料清单（BOM），
+            方便你一键统计所需豆豆数量和色号，导出高清可打印图纸，是拼豆爱好者、手工 DIY 玩家的必备神器。
+          </p>
+          <h3>主要功能</h3>
+          <ul>
+            <li>上传照片自动转换拼豆像素图纸</li>
+            <li>支持 Artkal 72色 / Perler 48色 色号匹配</li>
+            <li>多种抖动算法：直接映射、Floyd-Steinberg、Atkinson、Stucki</li>
+            <li>自动生成物料清单（BOM），统计每种色号用量</li>
+            <li>在线调色换色，实时预览效果</li>
+            <li>导出高清 PNG 图纸，支持海报模式和色号图纸模式</li>
+            <li>支持 32×32、64×64、128×128 多种网格尺寸</li>
+          </ul>
+        </section>
 
         {/* 底部 */}
         <footer className="text-center mt-10 text-[10px] text-gray-700 font-pixel">
