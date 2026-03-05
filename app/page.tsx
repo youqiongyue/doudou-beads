@@ -5,7 +5,7 @@ import {
   Upload, Wand2, Download, RotateCcw, Grid3X3,
   Layers, ChevronDown, Sparkles, Info, X
 } from 'lucide-react'
-import BGMController from '@/components/BGMController'
+// import BGMController from '@/components/BGMController'  // 暂时隐藏音效功能
 import PixelCanvas, { renderExportCanvas } from '@/components/PixelCanvas'
 import {
   ARTKAL_COLORS, PERLER_COLORS, BeadColor, DitherMode,
@@ -294,8 +294,8 @@ const DITHER_OPTIONS: { value: DitherMode; label: string; desc: string; tooltip:
       <div className="deco-circle w-80 h-80 bg-pink-600/15 top-1/3 -right-20 animate-float-slow" />
       <div className="deco-circle w-64 h-64 bg-cyan-600/15 bottom-20 left-1/4 animate-float" style={{ animationDelay: '3s' }} />
 
-      {/* BGM 控制器 */}
-      <BGMController />
+      {/* BGM 控制器（暂时隐藏） */}
+      {/* <BGMController /> */}
 
       {/* 隐藏画布（用于图像处理） */}
       <canvas ref={hiddenCanvasRef} className="hidden" />

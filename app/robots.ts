@@ -1,6 +1,6 @@
 import { MetadataRoute } from 'next'
 
-const SITE_URL = 'https://pixelpals.app'
+const SITE_URL = 'https://meek-torrone-bbdcae.netlify.app'
 
 export default function robots(): MetadataRoute.Robots {
   return {
